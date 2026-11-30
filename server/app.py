@@ -94,6 +94,20 @@ async def cache_headers(request, call_next):
     return resp
 
 
+def _key_fp(value: str) -> str:
+    """Non-secret fingerprint: first chars plus length, never the key."""
+    return f"{value[:9]}…len{len(value)}" if value else "(unset)"
+
+
+# Boot banner: proves exactly which credentials the process received.
+# Key values never appear here; %r quoting exposes stray whitespace.
+print(f"[vots] keys: gnani={_key_fp(os.environ.get('GNANI_API_KEY', ''))} "
+      f"llm={_key_fp(os.environ.get('LLM_API_KEY', ''))} "
+      f"model={os.environ.get('LLM_MODEL', 'muse-ember-1.0')!r} "
+      f"llm_base={os.environ.get('LLM_BASE_URL', '')!r} "
+      f"tts={TTS_MODEL}", flush=True)
+
+
 # ---------------------------------------------------------------- models
 class ScopeLabel(str, Enum):
     in_scope = "in-scope"
@@ -648,6 +662,7 @@ async def ask(photo: UploadFile = File(...), query: str = Form(...),
         try:
             ans = await voice_llm.ask_model(blob, query, lang, site)
         except voice_llm.LLMError as e:
+            print(f"[vots] ask failed: model unavailable: {e}", flush=True)
             raise HTTPException(502, f"model unavailable: {e}")
     else:
         ans = voice_llm.local_draft(query, lang, site)

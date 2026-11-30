@@ -68,7 +68,7 @@ def test_dotenv_keys_take_effect_on_fresh_import():
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
                           text=True, cwd=ROOT, env=env, timeout=120)
     assert proc.returncode == 0, proc.stderr[-500:]
-    assert proc.stdout.splitlines()[0] == "configured", proc.stdout
+    assert "configured" in proc.stdout.splitlines(), proc.stdout
     assert "muse-ember-1.0" in proc.stdout, proc.stdout
 
 
