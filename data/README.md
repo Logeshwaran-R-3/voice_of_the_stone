@@ -1,5 +1,13 @@
 # Data
 
+## Wall notes (voice-query context)
+- `Info.md`: 5 curated wall entries (Wall 1–5) with the dating and story
+  notes the model answers from. Parsed by `server/llm.py`; also the
+  source of the labeled keyless fallback drafts.
+- `Wall 1.jpg` … `Wall 5.jpg/.webp`: the matching wall photos. Wall 2 is
+  Kailasanathar (Pallava), Wall 5 is a Tamil-Brahmi rock inscription —
+  the notes say so explicitly, so answers stay truthful about era.
+
 ## Raw (untouchable sources)
 `raw/hultzsch/` holds three archive.org OCR dumps of South-Indian Inscriptions
 Vol. II (Hultzsch 1891–1895, Venkayya 1913), all public domain ASI publications.

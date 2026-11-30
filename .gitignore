@@ -3,4 +3,8 @@ __pycache__/
 *.pyc
 env/
 venv/
+server/ve/
+.pytest_cache/
+pytest-of-acer/
 .DS_Store
+.impeccable

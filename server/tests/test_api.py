@@ -2,7 +2,12 @@
 
 Run from the repo root:  pytest server/tests
 """
+import io
+
 from fastapi.testclient import TestClient
+from PIL import Image
+
+from ocr import StubRecognizer, TesseractRecognizer
 
 try:
     from server.app import app
@@ -32,6 +37,13 @@ def onboard(sid, lang="tamil"):
     assert r.status_code == 200, r.text
 
 
+def make_png():
+    img = Image.new("RGB", (120, 40), "white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def test_voice_onboarding_never_auto_accepts():
     sid = new_session()
     r = client.post(f"/api/sessions/{sid}/onboarding",
@@ -47,9 +59,11 @@ def test_demo_path_full_story():
     r = client.post(f"/api/sessions/{sid}/captures", data={"demo_entry": "sii2-10"})
     assert r.status_code == 200, r.text
     report = r.json()["report"]
-    assert report["coverage"]["confident"] == report["coverage"]["total"] == 2
+    assert report["coverage"] == {"read": 2, "unsure": 0, "unreadable": 0,
+                                  "total": 2}
     assert report["retrieval_match"]["inscription_id"] == "sii2-10"
-    assert report["model_versions"]["recognizer"] == "stub-0.1"
+    assert report["model_versions"]["recognizer"] == "demo-corpus-0.1"
+    assert report["label"] == "machine reading, unverified"
 
     r = client.post(f"/api/sessions/{sid}/decision", json={"decision": "accept"})
     body = r.json()
@@ -70,14 +84,35 @@ def test_partial_translation_flagged_not_filled():
     assert any("skipping the gap" in t for t in texts)
 
 
-def test_upload_path_reading_only():
+def test_upload_path_with_stub_reader(monkeypatch):
+    monkeypatch.setattr(appmod, "RECOGNIZER", StubRecognizer())
+    sid = new_session()
+    onboard(sid)
+    r = client.post(f"/api/sessions/{sid}/captures",
+                    files={"photo": ("wall.jpg", make_png())})
+    assert r.status_code == 200, r.text
+    report = r.json()["report"]
+    assert report["coverage"] == {"read": 3, "unsure": 0, "unreadable": 1,
+                                  "total": 4}
+    assert report["model_versions"]["recognizer"] == "stub-0.1"
+
+
+def test_upload_rejects_garbage_bytes(monkeypatch):
+    monkeypatch.setattr(appmod, "RECOGNIZER", TesseractRecognizer())
     sid = new_session()
     onboard(sid)
     r = client.post(f"/api/sessions/{sid}/captures",
                     files={"photo": ("wall.jpg", b"fake-bytes")})
-    assert r.status_code == 200, r.text
-    report = r.json()["report"]
-    assert report["coverage"] == {"confident": 3, "total": 4}
+    assert r.status_code == 400
+
+
+def test_upload_rejects_oversize_photo(monkeypatch):
+    monkeypatch.setattr(appmod, "RECOGNIZER", StubRecognizer())
+    sid = new_session()
+    onboard(sid)
+    r = client.post(f"/api/sessions/{sid}/captures",
+                    files={"photo": ("wall.jpg", b"x" * (10_000_000 + 1))})
+    assert r.status_code == 413
 
 
 def test_language_switch_rerenders_no_rerecognize():
@@ -101,6 +136,7 @@ class FakeSpeech:
     configured = True
     heard = "tamil"
     fail = False
+    last_voice = None
 
     async def transcribe(self, wav):
         if FakeSpeech.fail:
@@ -108,7 +144,8 @@ class FakeSpeech:
             raise SpeechError("down")
         return FakeSpeech.heard
 
-    async def synthesize(self, text, language):
+    async def synthesize(self, text, language, voice=None):
+        FakeSpeech.last_voice = voice
         if FakeSpeech.fail:
             from speech import SpeechError
             raise SpeechError("down")
@@ -196,3 +233,13 @@ def test_explain_without_key_stays_stubbed(monkeypatch):
     client.post(f"/api/sessions/{sid}/captures", data={"demo_entry": "sii2-12"})
     r = client.post(f"/api/sessions/{sid}/decision", json={"decision": "accept"})
     assert r.json()["audio"]["status"] == "stubbed"
+
+
+def test_shell_revalidates_without_hard_refresh():
+    # Filenames never change (no build fingerprinting), so the shell must
+    # revalidate every load instead of needing Ctrl+Shift+R.
+    for path in ("/", "/sw.js", "/static/app.js", "/static/styles.css",
+                 "/static/manifest.webmanifest"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        assert r.headers.get("cache-control") == "no-cache", path

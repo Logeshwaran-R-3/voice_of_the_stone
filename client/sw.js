@@ -1,11 +1,13 @@
-/* Shell cache. Page + app code are network-first so bug fixes and new
-   features reach the user; only CSS/manifest are cache-first. Offline use
-   is out of scope for v1. */
-const CACHE = "vots-shell-v2";
-const SHELL = ["/static/styles.css", "/static/manifest.webmanifest"];
+/* App shell cache: fresh-first, offline-tolerant.
+   Navigations and the app script go to the network first (cache fallback);
+   everything else uses stale-while-revalidate, so updates show up on a
+   normal reload — never a hard refresh. API traffic always bypasses. */
+const CACHE = "vots-shell-v5";
+const SHELL = ["/", "/static/styles.css", "/static/app.js", "/static/manifest.webmanifest", "/static/assets/masthead.jpeg"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -19,23 +21,25 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || e.request.url.includes("/api/")) return;
   const path = new URL(e.request.url).pathname;
-  if (path === "/" || path === "/static/app.js") {
+  if (e.request.mode === "navigate" || path === "/static/app.js") {
     e.respondWith(
-      fetch(e.request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-          return res;
-        })
-        .catch(() => caches.match(e.request))
+      fetch(e.request).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return res;
+      }).catch(() => caches.match(e.request)
+        .then((hit) => hit || Response.error()))
     );
     return;
   }
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return res;
-    }))
+    caches.match(e.request).then((hit) => {
+      const network = fetch(e.request).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return res;
+      }).catch(() => hit);
+      return hit || network;
+    })
   );
 });

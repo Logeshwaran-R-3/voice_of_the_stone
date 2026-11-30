@@ -3,13 +3,13 @@
 Key comes ONLY from the GNANI_API_KEY environment variable (local .env or
 Render dashboard). This script never prints the key, only lengths/statuses.
 
-Run from the repo root:  env\\Scripts\\python.exe server/smoke_voice.py
+Run from the repo root:  env\\Scripts\\python.exe scripts/smoke_voice.py
 """
 import asyncio
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
 
 from speech import Speech, SpeechError  # noqa: E402
 

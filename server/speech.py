@@ -11,14 +11,41 @@ import os
 
 import httpx
 
-BASE = "https://api.vachana.ai"
-TTS_MODEL = "timbre-v2.5"
-# Provisional personas (consistent professional voice); swap via env after
-# playground auditions. Voices are per-model: v2.5 names only.
+BASE = os.environ.get("GNANI_BASE_URL", "https://api.vachana.ai")
+TTS_MODEL = os.environ.get("VOTS_TTS_MODEL", "timbre-v3.0")
+# Default voices: first-listed Timbre v2.5 voice per language (Gnani voice
+# catalog); swap via env after playground auditions. v2.5 names only.
+# Used only when VOTS_TTS_MODEL pins synthesis back to timbre-v2.5.
 VOICES = {"ta": os.environ.get("VOTS_VOICE_TA", "Asmita"),
-          "en-IN": os.environ.get("VOTS_VOICE_EN", "Devika")}
-LANG = {"ta": "ta-IN", "en-IN": "en-IN"}
+          "bn": os.environ.get("VOTS_VOICE_BN", "Kirra"),
+          "en-IN": os.environ.get("VOTS_VOICE_EN", "Devika"),
+          "te": os.environ.get("VOTS_VOICE_TE", "Suhana"),
+          "gu": os.environ.get("VOTS_VOICE_GU", "Falak"),
+          "hi": os.environ.get("VOTS_VOICE_HI", "Nalini"),
+          "ml": os.environ.get("VOTS_VOICE_ML", "Reshma"),
+          "kn": os.environ.get("VOTS_VOICE_KN", "Saanvi"),
+          "mr": os.environ.get("VOTS_VOICE_MR", "Zahira"),
+          "pa": os.environ.get("VOTS_VOICE_PA", "Mehuli")}
+# Guide personas: Timbre v3.0 voices speak all 10 languages, so one voice
+# per guide holds across every language. Tuned by gender and persona from
+# the Gnani voice catalog; swap via env after listening auditions.
+PERSONA_VOICES = {
+    "kannan": os.environ.get("VOTS_VOICE_KANNAN", "Mahendra"),
+    "devar": os.environ.get("VOTS_VOICE_DEVAR", "Vinod"),
+    "meena": os.environ.get("VOTS_VOICE_MEENA", "Swathi"),
+    "kamala": os.environ.get("VOTS_VOICE_KAMALA", "Rajni"),
+}
+LANG = {"ta": "ta-IN", "bn": "bn-IN", "en-IN": "en-IN", "te": "te-IN",
+        "gu": "gu-IN", "hi": "hi-IN", "ml": "ml-IN", "kn": "kn-IN",
+        "mr": "mr-IN", "pa": "pa-IN"}
 TIMEOUT = 20.0
+
+
+def voice_for(persona: str, language: str) -> str:
+    """Voice name for a guide persona (v3) or language default (v2.5)."""
+    if TTS_MODEL.startswith("timbre-v3"):
+        return PERSONA_VOICES.get(persona, PERSONA_VOICES["kannan"])
+    return VOICES[language]
 
 
 class SpeechError(Exception):
@@ -30,12 +57,18 @@ class Speech:
         self.key = key if key is not None else os.environ.get("GNANI_API_KEY", "")
         self.configured = bool(self.key)
 
-    async def synthesize(self, text: str, language: str) -> bytes:
-        """One sentence (or short paragraph) -> WAV bytes. Raises SpeechError."""
+    async def synthesize(self, text: str, language: str,
+                         voice: str | None = None) -> bytes:
+        """One sentence (or short paragraph) -> WAV bytes. Raises SpeechError.
+
+        voice: explicit Timbre voice name (persona-picked by callers);
+        without it the default guide's voice is used.
+        """
         if not self.configured:
             raise SpeechError("TTS not configured (GNANI_API_KEY missing)")
-        body = {"text": text, "voice": VOICES[language], "model": TTS_MODEL,
-                "language": LANG[language], "speed": 1.0,
+        body = {"text": text,
+                "voice": voice or voice_for("kannan", language),
+                "model": TTS_MODEL, "language": LANG[language], "speed": 1.0,
                 "audio_config": {"sample_rate": 22050, "num_channels": 1,
                                  "sample_width": 2, "encoding": "linear_pcm",
                                  "container": "wav"}}

@@ -1,28 +1,61 @@
-"""Voice of the Stone - MVP server (single Render service: API + static client).
+"""Voice of the Stone - R2 server (one container: API + static client).
 
-Implements the design-plan contracts with stubbed recognizer/STT/TTS behind
-interfaces: session state machine, Reading Report schema, threshold-gated
-explanation, entity-overlap retrieval over the 8-entry MVP corpus.
-Real adapters (Tesseract, Meta Model API vision, Gnani) slot in later.
+SRS v0.2 (docs/srs.md): voice-query flow plus the retained legacy
+session state machine, Reading Report schema,
+threshold-gated explanation, entity-overlap retrieval over the 8-entry
+corpus. Stock Tamil Tesseract is the placeholder reader (labeled stub
+fallback when its data is missing); LLM explanation and Gnani voice sit
+behind key guards until their tasks land.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import sys
 import uuid
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv() -> None:
+    """Local-dev convenience: read repo-root .env (Render uses dashboard env).
+
+    Runs before the imports below, because llm/speech read their keys and
+    base URLs at import time — loading .env any later would leave local
+    runs silently unconfigured.
+    """
+    path = ROOT / ".env"
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
+
+_load_dotenv()
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from speech import Speech, SpeechError
+from ocr import (
+    READ_MIN_SCORE,
+    InvalidImageError,
+    StubRecognizer,
+    TesseractRecognizer,
+    ensure_local_tessdata,
+    tesseract_available,
+)
+from speech import Speech, SpeechError, TTS_MODEL, voice_for
+import llm as voice_llm
 
-ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "mvp"
 
 with open(DATA / "corpus.json", encoding="utf-8") as f:
@@ -35,14 +68,30 @@ try:
 except FileNotFoundError:
     TA_SUMMARIES = {}
 
-# Provisional until the first calibration run sets it (design plan 12).
-THRESHOLD = float(os.environ.get("VOTS_MVP_THRESHOLD", "0.6"))
+# Provisional until the first calibration run sets it (T-010).
+THRESHOLD = READ_MIN_SCORE
+MAX_IMAGE_BYTES = 10_000_000
 
 # MVP closed sets (Q3 narrow scope: Tamil + Indian English, photo path only).
 LANGUAGES = {"tamil": "ta", "indian english": "en-IN", "english": "en-IN"}
 MODES = {"photo", "upload"}
 
 app = FastAPI(title="Voice of the Stone (MVP)")
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    """Fresh assets without hard refreshes.
+
+    Filenames never change (no build fingerprinting), so the shell must
+    revalidate every load: entry HTML and the service worker are
+    explicitly no-cache, and static files revalidate cheaply via ETag.
+    """
+    resp = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/sw.js") or path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 # ---------------------------------------------------------------- models
@@ -75,7 +124,7 @@ class Line(BaseModel):
     text: str = ""
     glyphs: list[Glyph] = Field(default_factory=list)
     calibrated_score: float = 0.0
-    status: str = "skipped"  # spoken | skipped | partial
+    status: str = "unreadable"  # read | unsure | unreadable (SRS FR-010)
 
 
 class Claim(BaseModel):
@@ -87,6 +136,8 @@ class Claim(BaseModel):
 class Report(BaseModel):
     report_id: str
     session_id: str
+    label: str = "machine reading, unverified"  # SRS FR-009
+    accuracy_note: str = ""
     model_versions: dict[str, str]
     scope_result: dict[str, Any]
     lines: list[Line]
@@ -120,52 +171,17 @@ def need_state(s: Session, *allowed: State) -> None:
         raise HTTPException(409, f"state is {s.state}, need one of {[a.value for a in allowed]}")
 
 
-# ------------------------------------------------------- recognizer Ports
-class Recognizer:
-    """Interface real adapters (Tesseract, Meta vision) will implement."""
+# ------------------------------------------------------- recognizer select
+ensure_local_tessdata(ROOT)  # dev copy of tam data, if the system lacks it
+if tesseract_available():
+    RECOGNIZER = TesseractRecognizer()
+else:  # the reader always works: labeled stub until Tamil data is installed
+    print("tesseract Tamil data missing; photo path uses the stub reader",
+          file=sys.stderr)
+    RECOGNIZER = StubRecognizer()
 
-    name = "stub-0.1"
-
-    def read(self, image: bytes, filename: str) -> dict[str, Any]:
-        raise NotImplementedError
-
-
-class StubRecognizer(Recognizer):
-    """Deterministic canned reading: 3 confident lines + 1 unrecognized.
-
-    Provenance is labeled stub in every report; never mistaken for real output.
-    """
-
-    def read(self, image: bytes, filename: str) -> dict[str, Any]:
-        del image, filename
-        return {
-            "scope": {"label": "in-scope", "confidence": 0.62},
-            "lines": [
-                {"text": "[canned] svasti sri ... rajendra-chola ...", "score": 0.81},
-                {"text": "[canned] ... 104 kasu ... chandesvaradeva ...", "score": 0.77},
-                {"text": "[canned] ... tanjavur ...", "score": 0.66},
-                {"text": "", "score": 0.12},
-            ],
-        }
-
-
-RECOGNIZER: Recognizer = StubRecognizer()
-
-def _load_dotenv() -> None:
-    """Local-dev convenience: read repo-root .env (Render uses dashboard env)."""
-    path = ROOT / ".env"
-    if not path.exists():
-        return
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
-
-
-_load_dotenv()
 SPEECH = Speech()
-AUDIO_CACHE: dict[str, tuple[str, str]] = {}  # id -> (sentence, language)
+AUDIO_CACHE: dict[str, tuple[str, str, str]] = {}  # id -> (sentence, language, voice)
 
 NUMBER_WORDS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
                 "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
@@ -193,16 +209,18 @@ def split_sentences(text: str) -> list[str]:
     return out
 
 
-def audio_payload(text: str, language: str) -> dict[str, Any]:
+def audio_payload(text: str, language: str,
+                  persona: str = "kannan") -> dict[str, Any]:
     if not SPEECH.configured:
         return {"status": "stubbed",
                 "detail": "Gnani TTS wires up when the API key is provided."}
     if len(AUDIO_CACHE) > 500:
         AUDIO_CACHE.clear()
+    voice = voice_for(persona, language)
     sentences = []
     for sent in split_sentences(sayable(text)):
         aid = uuid.uuid4().hex[:12]
-        AUDIO_CACHE[aid] = (sent, language)
+        AUDIO_CACHE[aid] = (sent, language, voice)
         sentences.append({"id": aid, "url": f"/api/audio/{aid}"})
     return {"status": "ready", "sentences": sentences}
 
@@ -249,48 +267,62 @@ def retrieve(reading_text: str) -> Optional[dict[str, Any]]:
 
 
 # ------------------------------------------------------------ pipeline
+def _accuracy_note(reader: str) -> str:
+    if reader.startswith("tesseract-"):
+        return ("stock Tesseract Tamil; thresholds uncalibrated (T-010), "
+                "CER unevaluated (T-008)")
+    if reader.startswith("demo-"):
+        return "demo corpus reading; photo-to-text pairing unverified"
+    return "canned stub reading; not machine output"
+
+
 def build_report(session_id: str, reading: dict[str, Any],
                  demo_entry: Optional[dict[str, Any]] = None) -> Report:
     lines = []
     for i, ln in enumerate(reading["lines"], 1):
         score = ln["score"]
         if score >= THRESHOLD:
-            status = "spoken"
+            status = "read"
         elif ln["text"]:
-            status = "partial"
+            status = "unsure"
         else:
-            status = "skipped"
+            status = "unreadable"
         glyphs = ([Glyph(char="?", conf=score, status="unrecognized")]
                   if not ln["text"] else [])
         lines.append(Line(line_id=i, text=ln["text"], glyphs=glyphs,
                           calibrated_score=score, status=status))
-    confident = sum(1 for ln in lines if ln.status == "spoken")
+    counts = {"read": 0, "unsure": 0, "unreadable": 0}
+    for ln in lines:
+        counts[ln.status] += 1
     match = ({"inscription_id": demo_entry["id"],
               "ref": f"SII II No. {demo_entry['sii_no']}", "similarity": 1.0}
              if demo_entry else retrieve(" ".join(ln.text for ln in lines)))
+    reader = reading.get("reader", RECOGNIZER.name)
     return Report(
         report_id=uuid.uuid4().hex[:12],
         session_id=session_id,
-        model_versions={"recognizer": RECOGNIZER.name, "scope_clf": "stub-0.1",
+        accuracy_note=_accuracy_note(reader),
+        model_versions={"recognizer": reader, "scope_clf": "stub-0.1",
                         "calibrator": "provisional-0.6"},
         scope_result=reading["scope"],
         lines=lines,
         continuation_flag=False,
         retrieval_match=match,
-        coverage={"confident": confident, "total": len(lines)},
+        coverage={**counts, "total": len(lines)},
     )
 
 
 def explain(report: Report, language: str) -> dict[str, Any]:
     """Threshold-gated explanation (Q8). Claims carry truthfulness tags."""
     cov = report.coverage
-    spoken = [ln for ln in report.lines if ln.status == "spoken"]
-    mean_score = (sum(ln.calibrated_score for ln in spoken) / len(spoken)
-                  if spoken else 0.0)
-    claims: list[Claim] = [Claim(
-        id="c0",
-        text=(f"I could read {cov['confident']} of {cov['total']} lines confidently."),
-        tag="stone")]
+    read = [ln for ln in report.lines if ln.status == "read"]
+    mean_score = (sum(ln.calibrated_score for ln in read) / len(read)
+                  if read else 0.0)
+    coverage_text = (f"I could read {cov['read']} of {cov['total']} lines "
+                     f"confidently.")
+    if cov["unsure"]:
+        coverage_text += f" {cov['unsure']} unsure."
+    claims: list[Claim] = [Claim(id="c0", text=coverage_text, tag="stone")]
     recovery = None
     entry = None
     if report.retrieval_match:
@@ -304,13 +336,13 @@ def explain(report: Report, language: str) -> dict[str, Any]:
                                               "from the scan; I am skipping the gap, not guessing it."),
                                 tag="stone"))
     elif mean_score >= THRESHOLD:
-        for ln in spoken:
+        for ln in read:
             claims.append(Claim(id=f"c{ln.line_id}", text=f"Line {ln.line_id}: {ln.text}",
                                 tag="stone"))
         claims.append(Claim(id="cx", text=("No published match found, so this is "
                                           "reading only."), tag="stone"))
     else:
-        for ln in spoken:
+        for ln in read:
             claims.append(Claim(id=f"c{ln.line_id}", text=f"Line {ln.line_id}: {ln.text}",
                                 tag="stone"))
         claims.append(Claim(id="cx", text=("That is all I could read reliably. "
@@ -390,7 +422,8 @@ async def capture(sid: str, demo_entry: Optional[str] = Form(None),
         if entry is None:
             s.state = State.capture
             raise HTTPException(400, "unknown demo_entry id")
-        reading = {"scope": {"label": "in-scope", "confidence": 0.9},
+        reading = {"reader": "demo-corpus-0.1",
+                   "scope": {"label": "in-scope", "confidence": 0.9},
                    "lines": [{"text": f"[demo] {p[:80]}", "score": 0.9}
                              for p in entry["translation"][:3]] or
                    [{"text": "", "score": 0.1}]}
@@ -399,7 +432,14 @@ async def capture(sid: str, demo_entry: Optional[str] = Form(None),
         if not blob:
             s.state = State.capture
             raise HTTPException(400, "empty photo upload")
-        reading = RECOGNIZER.read(blob, photo.filename or "upload.jpg")
+        if len(blob) > MAX_IMAGE_BYTES:
+            s.state = State.capture
+            raise HTTPException(413, "photo too large")
+        try:
+            reading = RECOGNIZER.read(blob, photo.filename or "upload.jpg")
+        except InvalidImageError:
+            s.state = State.capture
+            raise HTTPException(400, "not a decodable image")
     else:
         s.state = State.capture
         raise HTTPException(400, "send a photo or a demo_entry id")
@@ -496,11 +536,11 @@ async def voice_answer(sid: str, question: str = Form(...),
 @app.get("/api/audio/{aid}")
 async def audio(aid: str) -> Response:
     try:
-        text, language = AUDIO_CACHE[aid]
+        text, language, voice = AUDIO_CACHE[aid]
     except KeyError:
         raise HTTPException(404, "unknown audio")
     try:
-        blob = await SPEECH.synthesize(text, language)
+        blob = await SPEECH.synthesize(text, language, voice)
     except SpeechError as e:
         raise HTTPException(503, f"speech unavailable: {e}")
     return Response(content=blob, media_type="audio/wav")
@@ -518,6 +558,128 @@ def corpus() -> dict[str, Any]:
                               "artist": photo.get("artist"),
                               "license": photo.get("license")}})
     return {"entries": out, "pairing_status": "unverified"}
+
+
+# ------------------------------------------------- voice-query flow
+# Language -> capture -> "Speak your query" -> answer. Sessionless: the
+# browser keeps the interaction history; the server only answers + speaks.
+QUERY_LANGUAGES = {"ta": "ta", "tamil": "ta", "tamizh": "ta",
+                   "bn": "bn", "bengali": "bn", "bangla": "bn",
+                   "en-in": "en-IN", "en": "en-IN", "english": "en-IN",
+                   "indian english": "en-IN",
+                   "te": "te", "telugu": "te",
+                   "gu": "gu", "gujarati": "gu",
+                   "hi": "hi", "hindi": "hi",
+                   "ml": "ml", "malayalam": "ml",
+                   "kn": "kn", "kannada": "kn",
+                   "mr": "mr", "marathi": "mr",
+                   "pa": "pa", "punjabi": "pa"}
+
+
+def _query_lang(value: str) -> str:
+    code = QUERY_LANGUAGES.get((value or "").strip().lower())
+    if not code:
+        raise HTTPException(400, "unsupported language (see /api/config)")
+    return code
+
+
+def _query_place(value: str) -> str:
+    place = (value or "all").strip().lower()
+    if place not in voice_llm.PLACES:
+        raise HTTPException(400, "unsupported place (see /api/config)")
+    return place
+
+
+AVATARS = {"kannan", "devar", "meena", "kamala"}
+
+
+def _query_avatar(value: str) -> str:
+    avatar = (value or "kannan").strip().lower()
+    if avatar not in AVATARS:
+        raise HTTPException(400, "unsupported guide (see /api/config)")
+    return avatar
+
+
+@app.post("/api/stt")
+async def stt(audio: UploadFile = File(...),
+              language: str = Form("en-IN")) -> dict[str, Any]:
+    """Voice query clip -> transcript via Gnani STT (Prisma v3)."""
+    _query_lang(language)
+    if not SPEECH.configured:
+        raise HTTPException(503, "speech-to-text: key not set")
+    blob = await audio.read()
+    if not blob:
+        raise HTTPException(400, "empty audio clip")
+    try:
+        transcript = (await SPEECH.transcribe(blob)).strip()
+    except SpeechError as e:
+        raise HTTPException(502, f"speech-to-text unavailable: {e}")
+    if not transcript:
+        raise HTTPException(422, "could not hear any speech in that clip")
+    return {"transcript": transcript}
+
+
+@app.post("/api/ask")
+async def ask(photo: UploadFile = File(...), query: str = Form(...),
+              language: str = Form("en-IN"), place: str = Form("all"),
+              avatar: str = Form("kannan")) -> dict[str, Any]:
+    """Photo + voice query -> model answer (image + Info.md context) + TTS.
+
+    Without an LLM key the answer is a labeled local draft from Info.md;
+    without a Gnani key the audio field reports stubbed and the text stands.
+    The avatar picks the guide persona's TTS voice.
+    """
+    lang = _query_lang(language)
+    site = _query_place(place)
+    guide = _query_avatar(avatar)
+    query = (query or "").strip()
+    if not query:
+        raise HTTPException(400, "query text is empty")
+    blob = await photo.read()
+    if not blob:
+        raise HTTPException(400, "empty photo upload")
+    if len(blob) > MAX_IMAGE_BYTES:
+        raise HTTPException(413, "photo too large")
+    try:
+        voice_llm.shrink_for_vision(blob)  # validates decodable image early
+    except Exception:
+        raise HTTPException(400, "not a decodable image")
+    if voice_llm.configured():
+        try:
+            ans = await voice_llm.ask_model(blob, query, lang, site)
+        except voice_llm.LLMError as e:
+            raise HTTPException(502, f"model unavailable: {e}")
+    else:
+        ans = voice_llm.local_draft(query, lang, site)
+    return {"query": query, "answer": ans["text"], "source": ans["source"],
+            "language": lang, "place": site, "model": ans.get("model"),
+            "avatar": guide,
+            "note_ref": ans.get("note_ref"), "detail": ans.get("detail"),
+            "audio": audio_payload(ans["text"], lang, guide)}
+
+
+SUPPORTED_LANGUAGES = ["ta", "bn", "en-IN", "te", "gu", "hi", "ml", "kn",
+                       "mr", "pa"]
+
+
+@app.get("/api/config")
+def config() -> dict[str, Any]:
+    """Key state as booleans only, plus languages and models.
+
+    Never leaks secret values (NFR-015); the UI shows "key not set" for
+    features whose key is missing while the rest keeps working (FR-016).
+    """
+    return {
+        "keys": {"gnani": bool(os.environ.get("GNANI_API_KEY")),
+                 "llm": bool(os.environ.get("LLM_API_KEY"))},
+        "languages": SUPPORTED_LANGUAGES,
+        "language_names": {c: voice_llm.LANG_NAMES[c]
+                           for c in SUPPORTED_LANGUAGES},
+        "places": voice_llm.PLACES,
+        "models": {"ocr": RECOGNIZER.name,
+                   "llm": os.environ.get("LLM_MODEL", "muse-ember-1.0"),
+                   "tts": TTS_MODEL},
+    }
 
 
 @app.get("/api/health")
