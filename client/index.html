@@ -3,80 +3,513 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1a1512">
-<title>Voice of the Stone — Chola Inscription Reader</title>
+<meta name="theme-color" content="#F7F4EB">
+<title>Voice of the Stone</title>
 <link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/static/assets/VoTS Favicon.png">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<header class="masthead">
-  <div class="wrap">
-    <p class="kicker">Brihadeeswarar Temple · Thanjavur</p>
-    <h1>Voice of the Stone</h1>
-    <p class="sub">A Chola-era inscription reader. It always says what it read, what it could not, and what is interpretation.</p>
+<header class="topbar topbar-min" id="topbar">
+  <div class="wrap topbar-row">
+    <button id="menu-btn" class="icon-btn" aria-label="Open menu" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="logo-btn" class="wordmark" aria-label="Voice of the Stone — home">
+      Voice of the Stone
+    </button>
+    <div class="status-cluster">
+      <label class="select-wrap">Place
+        <select id="place-select" aria-label="Place"></select>
+      </label>
+      <label class="select-wrap">Language
+        <select id="lang-select" aria-label="Language"></select>
+      </label>
+      <label class="select-wrap">Guide
+        <select id="avatar-select" aria-label="Guide character"></select>
+      </label>
+    </div>
   </div>
 </header>
 
+<div class="wrap">
+  <img class="masthead-img" src="/static/assets/masthead.jpeg" alt="Carved temple hall">
+</div>
+
 <main class="wrap">
-  <div id="error" class="banner error" hidden></div>
+  <div id="error" class="banner error" hidden role="alert"></div>
   <div id="notice" class="banner" hidden></div>
 
-  <!-- Onboarding -->
-  <section id="screen-onboard" class="card">
-    <p id="ob-prompt" class="prompt">Vanakkam. Hello.</p>
-    <h2 id="ob-title">Which language should I speak?</h2>
-    <p id="ob-voice-status" class="muted">Listening for 5 seconds… or tap below.</p>
-    <div id="ob-buttons" class="btn-row"></div>
+  <!-- Welcome -->
+  <section id="screen-welcome" class="card hero">
+    <div class="arch" aria-hidden="true"><span></span></div>
+    <p class="prompt">Vanakkam. Hello.</p>
+    <h2>Welcome to Voice of the Stone</h2>
+    <p class="tagline">Let the wall talk for you — point at a temple
+    inscription and hear the history carved in the stone.</p>
+    <div class="btn-row center">
+      <button id="welcome-begin" class="btn primary big">Begin</button>
+    </div>
   </section>
 
-  <!-- Capture -->
+  <!-- Upfront setup: language, place, guide -->
+  <section id="screen-setup" class="card hero" hidden>
+    <div class="arch" aria-hidden="true"><span></span></div>
+    <h2>Set up your visit</h2>
+    <p class="muted">Choose a language, a place, and a guide to begin.</p>
+    <h3 class="setup-label">1 · Which language should I speak?</h3>
+    <p id="key-note" class="muted"></p>
+    <div id="setup-lang-grid" class="btn-row lang-grid"></div>
+    <h3 class="setup-label">2 · Which place are you visiting?</h3>
+    <div id="setup-place-grid" class="btn-row lang-grid"></div>
+    <h3 class="setup-label">3 · Choose your guide</h3>
+    <div id="setup-guide-grid" class="btn-row lang-grid"></div>
+    <div class="btn-row center">
+      <button id="setup-continue" class="btn primary big">Continue</button>
+    </div>
+  </section>
+
+  <!-- Capture choice (home) -->
   <section id="screen-capture" class="card" hidden>
     <h2>Show me the inscription</h2>
-    <label class="file-label">Choose a photo of the stone
-      <input id="photo-input" type="file" accept="image/*">
-    </label>
-    <button id="upload-btn" class="btn primary">Read this photo</button>
-    <h3>Or try a demo inscription</h3>
-    <p class="muted">Published Hultzsch readings with temple-wall photos. Photo-to-text pairing is unverified in this demo.</p>
-    <ul id="demo-list" class="demo-list"></ul>
-  </section>
-
-  <!-- Processing -->
-  <section id="screen-processing" class="card" hidden>
-    <h2>Reading the stone…</h2>
-    <p class="muted">No claims yet — the report comes first.</p>
-  </section>
-
-  <!-- Review -->
-  <section id="screen-review" class="card" hidden>
-    <h2>What I could read</h2>
-    <p id="coverage" class="prompt"></p>
-    <ol id="lines"></ol>
-    <div class="btn-row">
-      <button id="accept-btn" class="btn primary">Accept &amp; explain</button>
-      <button id="recapture-btn" class="btn">Recapture</button>
+    <div class="btn-row capture-row">
+      <button id="upload-choice" class="btn primary big">Photo Upload</button>
+      <button id="live-choice" class="btn big">Capture Live</button>
+    </div>
+    <input id="photo-input" type="file" accept="image/*" hidden>
+    <div id="live-box" hidden>
+      <video id="live-video" playsinline muted autoplay></video>
+      <div class="btn-row">
+        <button id="frame-btn" class="btn primary">Capture</button>
+        <button id="live-back" class="btn">Back</button>
+      </div>
+    </div>
+    <div class="howto">
+      <h3>How to Use VoTS:</h3>
+      <h4>Photo Upload</h4>
+      <ol>
+        <li>Tap <strong>Photo Upload</strong> and choose a photo of the inscription.</li>
+        <li>Tap <strong>Tap and Speak</strong>, say your question, then tap
+        <strong>Tap to Send</strong> — or tap <strong>Type instead</strong> to write it.</li>
+        <li>Listen to your guide's spoken answer and read it on screen.</li>
+      </ol>
+      <h4>Capture Frame</h4>
+      <ol>
+        <li>Tap <strong>Capture Live</strong> and point your camera at the inscription.</li>
+        <li>Tap <strong>Capture frame</strong> to snap the photo.</li>
+        <li>Ask by voice or typing, then hear the answer as above.</li>
+      </ol>
+      <p class="muted">Note: all of your convos will be stored in the “History” tab of the navigation menu.</p>
     </div>
   </section>
 
-  <!-- Explanation -->
-  <section id="screen-explain" class="card" hidden>
-    <h2>Explanation</h2>
-    <div id="claims"></div>
-    <p id="audio-note" class="muted"></p>
-    <div class="btn-row">
-      <button class="btn lang-btn" data-lang="tamil">தமிழ்</button>
-      <button class="btn lang-btn" data-lang="english">English</button>
-    </div>
-    <div class="btn-row">
-      <button id="replay-btn" class="btn">Replay audio</button>
-      <button id="next-btn" class="btn">Capture next</button>
-      <button id="new-btn" class="btn">New inscription</button>
+  <!-- Latest answer -->
+  <section id="screen-answer" class="card" hidden>
+    <div class="answer-grid">
+      <img id="answer-photo" class="answer-photo" alt="Inscription photo you shared" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <div>
+        <h3>You asked</h3>
+        <p id="answer-query" class="query"></p>
+        <h3>The stone answers</h3>
+        <p id="answer-text" class="answer"></p>
+        <p id="answer-note" class="muted"></p>
+        <div class="btn-row">
+          <button id="answer-replay" class="btn">Replay audio</button>
+          <button id="answer-again" class="btn">Ask another</button>
+          <button id="answer-new" class="btn">New photo</button>
+        </div>
+      </div>
     </div>
   </section>
 </main>
 
-<footer class="wrap foot">
-  <p>Texts: South-Indian Inscriptions Vol. II (Hultzsch/Venkayya), public domain. Photos: Wikimedia Commons contributors, CC BY / BY-SA — attribution shown with each demo photo.</p>
+<!-- Voice query modal: hearing -> thinking -> speaking, one interface -->
+<div id="query-modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="query-title">
+    <div class="page-head">
+      <button id="query-close" class="btn ghost" aria-label="Close">×</button>
+      <h2 id="query-title">Ask your query</h2>
+    </div>
+    <img id="query-photo" class="query-photo" alt="Photo you are asking about" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+
+    <div id="keeper" class="keeper is-hearing" data-avatar="kannan" aria-hidden="true">
+      <svg viewBox="0 0 200 230" width="168" height="194">
+        <defs>
+          <path id="arch-path" d="M28 200 V100 A72 72 0 0 1 172 100 V200"
+                fill="none" stroke="#eab308" stroke-width="3" opacity="0.55"/>
+        </defs>
+        <use href="#arch-path"/>
+
+        <!-- Kannan: young male guide -->
+        <g class="avatar" id="av-kannan">
+          <g class="k-body">
+            <path d="M52 220 Q60 188 100 186 Q140 188 148 220 Z" fill="#0f766e"/>
+            <path d="M88 186 L100 202 L112 186" fill="none" stroke="#eab308"
+                  stroke-width="2.5" stroke-linejoin="round"/>
+            <rect x="90" y="158" width="20" height="30" rx="6" fill="#8a5a36"/>
+          </g>
+          <g class="k-head">
+            <ellipse cx="100" cy="118" rx="46" ry="52" fill="#9c6642"/>
+            <circle cx="55" cy="122" r="8" fill="#9c6642"/>
+            <circle cx="145" cy="122" r="8" fill="#9c6642"/>
+            <path d="M54 108 Q56 66 100 64 Q144 66 146 108 Q140 84 128 82 Q132 96 126 98 Q118 78 100 78 Q82 78 74 98 Q68 96 72 82 Q60 84 54 108 Z" fill="#191210"/>
+            <g class="k-brows" stroke="#191210" stroke-width="4" stroke-linecap="round">
+              <line x1="72" y1="108" x2="90" y2="106"/>
+              <line x1="110" y1="106" x2="128" y2="108"/>
+            </g>
+            <g class="k-eyes">
+              <ellipse cx="81" cy="120" rx="9" ry="7" fill="#f3f4f6"/>
+              <ellipse cx="119" cy="120" rx="9" ry="7" fill="#f3f4f6"/>
+              <g class="k-pupils" fill="#1f2937">
+                <circle cx="81" cy="121" r="3.6"/>
+                <circle cx="119" cy="121" r="3.6"/>
+              </g>
+            </g>
+            <path d="M100 128 q-3 8 -6 10 q3 3 7 1" fill="none" stroke="#7c4f2e"
+                  stroke-width="2.5" stroke-linecap="round"/>
+            <line class="k-mouth m-idle" x1="87" y1="148" x2="113" y2="148"
+                  stroke="#3f2417" stroke-width="3.5" stroke-linecap="round"/>
+            <ellipse class="k-mouth m-speak" cx="100" cy="150" rx="8" ry="10"
+                     fill="#3f2417"/>
+          </g>
+        </g>
+
+        <!-- Devar: elder male scholar -->
+        <g class="avatar" id="av-devar">
+          <g class="k-body">
+            <path d="M52 220 Q60 188 100 186 Q140 188 148 220 Z" fill="#e7dcc3"/>
+            <path d="M52 220 Q60 188 100 186 L100 220 Z" fill="#b45309" opacity="0.55"/>
+            <rect x="90" y="158" width="20" height="30" rx="6" fill="#6b3d20"/>
+          </g>
+          <g class="k-head">
+            <ellipse cx="100" cy="118" rx="46" ry="52" fill="#7c4a26"/>
+            <circle cx="55" cy="122" r="8" fill="#7c4a26"/>
+            <circle cx="145" cy="122" r="8" fill="#7c4a26"/>
+            <path d="M56 100 Q62 68 100 66 Q138 68 144 100 Q136 78 100 78 Q64 78 56 100 Z" fill="#b9b0a6"/>
+            <path d="M66 78 Q100 70 134 78" fill="none" stroke="#4b5563"
+                  stroke-width="2"/>
+            <line x1="78" y1="92" x2="122" y2="92" stroke="#5f3719"
+                  stroke-width="2" opacity="0.7"/>
+            <g class="k-brows" stroke="#d1d5db" stroke-width="4.5" stroke-linecap="round">
+              <line x1="72" y1="108" x2="90" y2="106"/>
+              <line x1="110" y1="106" x2="128" y2="108"/>
+            </g>
+            <g class="k-eyes">
+              <ellipse cx="81" cy="120" rx="9" ry="7" fill="#f3f4f6"/>
+              <ellipse cx="119" cy="120" rx="9" ry="7" fill="#f3f4f6"/>
+              <g class="k-pupils" fill="#1f2937">
+                <circle cx="81" cy="121" r="3.6"/>
+                <circle cx="119" cy="121" r="3.6"/>
+              </g>
+            </g>
+            <path d="M100 128 q-3 8 -6 10 q3 3 7 1" fill="none" stroke="#5f3719"
+                  stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M78 142 Q100 136 122 142 Q100 150 78 142 Z" fill="#b9b0a6"/>
+            <line class="k-mouth m-idle" x1="89" y1="152" x2="111" y2="152"
+                  stroke="#2f1c0e" stroke-width="3.5" stroke-linecap="round"/>
+            <ellipse class="k-mouth m-speak" cx="100" cy="154" rx="8" ry="10"
+                     fill="#2f1c0e"/>
+          </g>
+        </g>
+
+        <!-- Meena: young female guide -->
+        <g class="avatar" id="av-meena">
+          <g class="k-body">
+            <path d="M52 220 Q60 188 100 186 Q140 188 148 220 Z" fill="#7f1d2d"/>
+            <path d="M120 186 Q110 204 104 220 L124 220 Q128 202 136 190 Z"
+                  fill="#eab308" opacity="0.8"/>
+            <rect x="90" y="158" width="20" height="30" rx="6" fill="#9a6a44"/>
+          </g>
+          <g class="k-head">
+            <ellipse cx="100" cy="120" rx="44" ry="50" fill="#b07a4f"/>
+            <circle cx="57" cy="124" r="7" fill="#b07a4f"/>
+            <circle cx="143" cy="124" r="7" fill="#b07a4f"/>
+            <circle cx="57" cy="130" r="3" fill="#eab308"/>
+            <circle cx="143" cy="130" r="3" fill="#eab308"/>
+            <path d="M56 112 Q54 68 100 66 Q146 68 144 112 Q142 88 130 84 Q134 100 128 102 Q120 80 100 80 Q80 80 72 102 Q66 100 70 84 Q58 88 56 112 Z" fill="#191210"/>
+            <g fill="#191210">
+              <circle cx="148" cy="140" r="7"/>
+              <circle cx="150" cy="154" r="6.4"/>
+              <circle cx="151" cy="168" r="5.8"/>
+              <circle cx="151" cy="181" r="5"/>
+            </g>
+            <circle cx="100" cy="100" r="4" fill="#b91c1c"/>
+            <g class="k-brows" stroke="#191210" stroke-width="3" stroke-linecap="round">
+              <path d="M73 110 Q81 106 89 109" fill="none"/>
+              <path d="M111 109 Q119 106 127 110" fill="none"/>
+            </g>
+            <g class="k-eyes">
+              <ellipse cx="82" cy="122" rx="8.5" ry="6.6" fill="#f3f4f6"/>
+              <ellipse cx="118" cy="122" rx="8.5" ry="6.6" fill="#f3f4f6"/>
+              <g class="k-pupils" fill="#1f2937">
+                <circle cx="82" cy="123" r="3.4"/>
+                <circle cx="118" cy="123" r="3.4"/>
+              </g>
+            </g>
+            <path d="M100 130 q-2.5 7 -5 9 q2.5 2.5 6 1" fill="none" stroke="#8a5a36"
+                  stroke-width="2.5" stroke-linecap="round"/>
+            <path class="k-mouth m-idle" d="M88 148 Q100 152 112 148"
+                  fill="none" stroke="#5b2f1d" stroke-width="3.5" stroke-linecap="round"/>
+            <ellipse class="k-mouth m-speak" cx="100" cy="150" rx="8" ry="10"
+                     fill="#5b2f1d"/>
+          </g>
+        </g>
+
+        <!-- Kamala: elder female scholar -->
+        <g class="avatar" id="av-kamala">
+          <g class="k-body">
+            <path d="M52 220 Q60 188 100 186 Q140 188 148 220 Z" fill="#14532d"/>
+            <path d="M80 186 Q90 204 96 220 L76 220 Q72 202 64 190 Z"
+                  fill="#eab308" opacity="0.8"/>
+            <rect x="90" y="158" width="20" height="30" rx="6" fill="#75492a"/>
+          </g>
+          <g class="k-head">
+            <circle cx="100" cy="58" r="16" fill="#b9b0a6"/>
+            <ellipse cx="100" cy="120" rx="44" ry="50" fill="#8d5a33"/>
+            <circle cx="57" cy="124" r="7" fill="#8d5a33"/>
+            <circle cx="143" cy="124" r="7" fill="#8d5a33"/>
+            <circle cx="57" cy="130" r="3" fill="#eab308"/>
+            <circle cx="143" cy="130" r="3" fill="#eab308"/>
+            <path d="M58 106 Q62 70 100 68 Q138 70 142 106 Q134 80 100 80 Q66 80 58 106 Z" fill="#b9b0a6"/>
+            <circle cx="100" cy="100" r="4.5" fill="#b91c1c"/>
+            <g class="k-frames" fill="none" stroke="#eab308" stroke-width="2">
+              <circle cx="82" cy="122" r="12"/>
+              <circle cx="118" cy="122" r="12"/>
+              <line x1="94" y1="122" x2="106" y2="122"/>
+            </g>
+            <g class="k-eyes">
+              <ellipse cx="82" cy="122" rx="8" ry="6.2" fill="#f3f4f6"/>
+              <ellipse cx="118" cy="122" rx="8" ry="6.2" fill="#f3f4f6"/>
+              <g class="k-pupils" fill="#1f2937">
+                <circle cx="82" cy="123" r="3.2"/>
+                <circle cx="118" cy="123" r="3.2"/>
+              </g>
+            </g>
+            <path d="M100 130 q-2.5 7 -5 9 q2.5 2.5 6 1" fill="none" stroke="#6b4226"
+                  stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M70 140 q4 3 8 1 M122 140 q4 2 8 -1" fill="none"
+                  stroke="#6b4226" stroke-width="1.6" opacity="0.7"/>
+            <line class="k-mouth m-idle" x1="89" y1="150" x2="111" y2="150"
+                  stroke="#40220f" stroke-width="3.5" stroke-linecap="round"/>
+            <ellipse class="k-mouth m-speak" cx="100" cy="152" rx="8" ry="10"
+                     fill="#40220f"/>
+          </g>
+        </g>
+
+        <!-- shared state overlays -->
+        <g class="k-waves" fill="none" stroke="#60a5fa" stroke-width="3"
+           stroke-linecap="round">
+          <path class="wv wv1" d="M28 104 a18 24 0 0 1 0 24"/>
+          <path class="wv wv2" d="M18 96 a30 40 0 0 1 0 40"/>
+        </g>
+        <g class="k-think" fill="#facc15">
+          <circle class="td td1" cx="132" cy="40" r="4"/>
+          <circle class="td td2" cx="148" cy="28" r="5"/>
+          <circle class="td td3" cx="166" cy="14" r="6"/>
+        </g>
+        <g class="k-rings" fill="none" stroke="#4ade80" stroke-width="2.5">
+          <circle class="rg rg1" cx="100" cy="150" r="20"/>
+          <circle class="rg rg2" cx="100" cy="150" r="30"/>
+        </g>
+      </svg>
+      <p id="keeper-caption" class="keeper-caption">Listening for your question…</p>
+    </div>
+
+    <p id="query-status" class="muted center" aria-live="polite"></p>
+    <p id="query-transcript" class="query center" hidden></p>
+
+    <div class="btn-row center">
+      <button id="speak-btn" class="btn primary big pulse-ready">Tap and Speak</button>
+    </div>
+    <p id="rec-timer" class="muted center" hidden>0:00</p>
+
+    <div id="type-box" hidden>
+      <label class="muted" for="type-input">Or type your question</label>
+      <div class="type-row">
+        <input id="type-input" type="text" maxlength="300"
+               placeholder="e.g. What does this stone say?">
+        <button id="type-send" class="btn primary">Send</button>
+      </div>
+    </div>
+    <div class="btn-row center">
+      <button id="type-toggle" class="link">Type instead</button>
+    </div>
+
+    <!-- answer stage inside the same modal -->
+    <div id="modal-answer" hidden>
+      <h3 class="center">The stone answers</h3>
+      <p id="modal-answer-text" class="answer"></p>
+      <p id="modal-answer-note" class="muted center"></p>
+      <div class="player btn-row center">
+        <button id="modal-play" class="btn">Play</button>
+        <button id="modal-replay" class="btn">Replay</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Navigation menu -->
+<div id="nav-drawer" class="modal drawer" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nav-title">
+    <div class="drawer-head">
+      <button id="nav-close" class="btn ghost" aria-label="Close menu">×</button>
+      <h2 id="nav-title">Menu</h2>
+    </div>
+    <nav class="menu-list" aria-label="Menu">
+      <button id="nav-history-btn" class="btn menu-item">History</button>
+      <button id="nav-faq-btn" class="btn menu-item">FAQs</button>
+    </nav>
+  </div>
+</div>
+
+<!-- History page -->
+<div id="history-page" class="modal" hidden>
+  <div class="modal-card page-card" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="page-head">
+      <button id="history-close" class="btn ghost" aria-label="Close history">×</button>
+      <h2 id="history-title">History</h2>
+    </div>
+    <p class="muted">Every question, photo, and answer — open any of them.</p>
+    <div class="search-row">
+      <label class="select-wrap">Place
+        <select id="history-place-filter" aria-label="Filter by place"></select>
+      </label>
+      <label class="search-wrap">Conversation
+        <input id="history-search" type="search" maxlength="120"
+               placeholder="Search questions and answers">
+      </label>
+    </div>
+    <ol id="history-list" class="history-list"></ol>
+    <p id="history-empty" class="muted">Nothing yet. Ask the stone a question first.</p>
+  </div>
+</div>
+
+<!-- FAQs page -->
+<div id="faq-page" class="modal" hidden>
+  <div class="modal-card page-card" role="dialog" aria-modal="true" aria-labelledby="faq-title">
+    <div class="page-head">
+      <button id="faq-close" class="btn ghost" aria-label="Close FAQs">×</button>
+      <h2 id="faq-title">FAQs</h2>
+      <hr>
+    </div>
+    <div class="faq">
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>What does this app do?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Photograph a temple inscription, ask about it by voice, and hear a
+          spoken answer grounded in the photo and curated wall notes.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Which languages can I use?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Tamil, Bengali, English, Telugu, Gujarati, Hindi, Malayalam,
+          Kannada, Marathi, and Punjabi. Answers arrive in the language you
+          picked, in text and speech.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Which places are covered?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Thanjavur, Kanchipuram, and Mangulam. Pick your site during
+          setup, or change it anytime in the top bar.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Do I need an account or API keys?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>No account, ever. Without keys the app still works: type your
+          questions, read labeled local drafts, and see honest key-not-set
+          notes where voice or model answers would be.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>How do I ask a question?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>After your photo, tap Tap and Speak, say your question, then tap
+          Tap to Send. Or tap Type instead and write it.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Can I trust the answers?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Every fact comes from your photo or the curated notes. When the
+          notes do not cover a question, the guide says so instead of
+          guessing. Treat answers as machine interpretation.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Where do my photos and recordings go?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Each photo travels with its question and is not stored on the
+          server. History thumbnails, queries, and audio links stay in this
+          browser; audio replays while the server runs.</p>
+        </div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" aria-expanded="false">
+          <span>Why is there no sound?</span>
+          <span class="faq-arrow" aria-hidden="true">▶</span>
+        </button>
+        <div class="faq-a" hidden>
+          <p>Either the voice key is not set or speech synthesis failed. The
+          full written answer always stays on screen.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- History entry popup: replay audio, read the exchange -->
+<div id="entry-modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="entry-title">
+    <div class="page-head">
+      <button id="entry-close" class="btn ghost" aria-label="Close">×</button>
+      <h2 id="entry-title">Conversation</h2>
+    </div>
+    <div class="answer-grid">
+      <img id="entry-photo" class="answer-photo" alt="Inscription photo for this conversation" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <div>
+        <h3>You asked</h3>
+        <p id="entry-query" class="query"></p>
+        <h3>The stone answered</h3>
+        <p id="entry-answer" class="answer"></p>
+        <p id="entry-note" class="muted"></p>
+        <p id="entry-meta" class="hist-meta"></p>
+        <div class="btn-row">
+          <button id="entry-play" class="btn primary">Play audio</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer class="wrap-foot">
+  <p>"A people without the knowledge of their past history, origin and culture is like a tree without roots" - Marcus Garvey</p>
 </footer>
 
 <script src="/static/app.js"></script>

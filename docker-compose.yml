@@ -1,0 +1,27 @@
+# Voice of the Stone R2 (T-001, SRS NFR-001/NFR-002).
+# `docker compose up` starts the app with NO .env file: the main screen
+# serves on the declared port and key-dependent features show "key not set".
+# Keys are passed through the environment only when the operator sets them.
+services:
+  app:
+    build: .
+    # Live sources: plain `docker compose up` always runs the current
+    # code, UI, and data with no --build. Client/data edits show up
+    # immediately; Python edits need only `docker compose restart`.
+    # Rebuild the image only when requirements or system deps change.
+    volumes:
+      - ./server:/app/server
+      - ./client:/app/client
+      - ./data:/app/data
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - PORT=8000
+      - GNANI_API_KEY=${GNANI_API_KEY:-}
+      - GNANI_BASE_URL=${GNANI_BASE_URL:-https://api.vachana.ai}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-muse-ember-1.0}
+      - VOTS_VOICE_TA=${VOTS_VOICE_TA:-Asmita}
+      - VOTS_VOICE_EN=${VOTS_VOICE_EN:-Devika}
+      - VOTS_MVP_THRESHOLD=${VOTS_MVP_THRESHOLD:-0.6}
