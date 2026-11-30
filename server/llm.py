@@ -230,6 +230,11 @@ async def _chat(payload: dict[str, Any]) -> tuple[str, str | None]:
     except httpx.HTTPError as e:
         raise LLMError(f"model request failed: {e}") from e
     if r.status_code != 200:
+        print(f"[vots] model error: HTTP {r.status_code} model={MODEL!r} "
+              f"body={r.text[:2000]}", flush=True)
+        if r.status_code == 404:
+            print("[vots] models visible from here: "
+                  f"{await _visible_models()}", flush=True)
         raise LLMError(f"model {r.status_code}: {r.text[:200]}")
     try:
         choice = r.json()["choices"][0]
@@ -237,6 +242,19 @@ async def _chat(payload: dict[str, Any]) -> tuple[str, str | None]:
     except (KeyError, IndexError, AttributeError) as e:
         raise LLMError(f"bad model response: {e}") from e
     return text, choice.get("finish_reason")
+
+
+async def _visible_models() -> str:
+    """Best-effort catalog check for 404 diagnosis; never raises."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(BASE_URL.rstrip("/") + "/models",
+                            headers={"Authorization": f"Bearer {API_KEY}"})
+        if r.status_code != 200:
+            return f"(catalog {r.status_code})"
+        return ",".join(m.get("id", "?") for m in r.json().get("data", []))
+    except Exception as e:  # noqa: BLE001 - diagnostics must not mask errors
+        return f"(catalog check failed: {e})"
 
 
 async def ask_model(photo: bytes, query: str, language: str,
